@@ -15,6 +15,7 @@ from typing import Any, Self
 from pydantic import ValidationError
 
 from olympdev.problem.types import (
+    STANDARD_CHECKERS_DIR,
     ContestConfiguration,
     ContestStatementConfig,
     ProblemConfiguration,
@@ -74,6 +75,11 @@ class ProblemPackage:
     def file(self, relative: str) -> Path:
         """Resolve a path inside the problem, rejecting escapes and symlinks."""
         return resolve_problem_file(self.directory, relative)
+
+    def source_file(self, source: ProblemSource) -> Path:
+        if source.standard:
+            return STANDARD_CHECKERS_DIR / source.file
+        return self.file(source.file)
 
     def asset_dir(self, relative: str) -> Path:
         """Resolve a directory inside the problem, rejecting escapes and symlinks."""
@@ -139,7 +145,7 @@ class ProblemPackage:
         for source_type, role in SOURCE_ROLES.items():
             source = self.source(source_type)
             if source is not None:
-                files[role] = self.file(source.file)
+                files[role] = self.source_file(source)
         if ProgramRole.CHECKER not in files:
             raise ValueError(
                 f"{self.name}: a checker source is required "

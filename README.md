@@ -58,6 +58,18 @@ pipeline.get_result(storage).verdict
 Команды компиляции собираются из настроек тулчейна, `testlib.h` подставляется
 автоматически.
 
+Чтобы использовать [стандартный чекер testlib](https://github.com/MikeMirzayanov/testlib/tree/4f3df1d02ff0d5c8c29195b3c7dbec6db45118df/checkers),
+укажите в массиве `sources` файла `info.json` запись вида
+
+```json
+{"file": "ncmp.cpp", "type": "check", "standard": true}
+```
+
+В `file` укажите имя с расширением из [списка чекеров](olympdev/assets/checkers)
+без пути. Например, `ncmp.cpp` сравнивает последовательности целых чисел.
+Флаг `standard: true` доступен только для чекеров. Если флаг отсутствует
+или равен `false`, путь отсчитывается от каталога задачи.
+
 ## Конфигурация
 
 Настройки хоста читаются из TOML по первому совпадению:

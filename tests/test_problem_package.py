@@ -305,3 +305,35 @@ def test_problem_verification_requires_a_runnable_solution(
     package = ProblemPackage.load(tmp_path)
     with pytest.raises(ValueError, match="no solutions to verify"):
         build_problem_verification_input(storage, package)
+
+
+@pytest.mark.parametrize("standard", [True, False])
+def test_checker_origin_is_explicit(tmp_path: Path, standard: bool):
+    local = tmp_path / "ncmp.cpp"
+    local.write_text("// local")
+    (tmp_path / "info.json").write_text(json.dumps({
+        "time_limit_ms": 1000,
+        "memory_limit_mb": 64,
+        "sources": [{"file": local.name, "type": "check", "standard": standard}],
+        "solutions": [{"file": "sol.cpp", "tag": "main"}],
+    }))
+    (tmp_path / "sol.cpp").touch()
+    checker = ProblemPackage.load(tmp_path).role_files()[ProgramRole.CHECKER]
+    if standard:
+        assert checker != local
+        assert "registerTestlibCmd" in checker.read_text()
+    else:
+        assert checker == local
+
+
+@pytest.mark.parametrize("kind,name", [
+    ("gen", "ncmp.cpp"), ("valid", "ncmp.cpp"), ("check", "../ncmp.cpp"),
+    ("check", "missing.cpp"), ("check", "LICENSE"),
+])
+def test_invalid_standard_source(kind: str, name: str):
+    with pytest.raises(ValidationError, match="standard"):
+        ProblemConfiguration.model_validate({
+            "time_limit_ms": 1000,
+            "memory_limit_mb": 64,
+            "sources": [{"file": name, "type": kind, "standard": True}],
+        })

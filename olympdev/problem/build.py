@@ -528,13 +528,13 @@ def build_stress_input(
             ),
             ProgramRole.CHECKER: compile_spec(
                 ProgramRole.CHECKER,
-                package.file(checker_source.file),
+                package.source_file(checker_source),
                 testlib_path=testlib_path,
                 settings=settings,
             ),
             ProgramRole.GENERATOR: compile_spec(
                 ProgramRole.GENERATOR,
-                package.file(generator_source.file),
+                package.source_file(generator_source),
                 testlib_path=testlib_path,
                 settings=settings,
             ),

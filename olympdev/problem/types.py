@@ -3,7 +3,7 @@ from typing import Any, Self
 from enum import Enum
 import shlex
 
-from pydantic import model_validator
+from pydantic import StrictBool, model_validator
 
 from olympdev.schema import FrozenModel
 from olympdev.settings import StatementEngine, check_limit_range, get_settings
@@ -181,9 +181,22 @@ class ProblemSourceType(str, Enum):
     VALID = "valid"
 
 
+STANDARD_CHECKERS_DIR = Path(__file__).resolve().parents[1] / "assets" / "checkers"
+
+
 class ProblemSource(FrozenModel):
     file: str
     type: ProblemSourceType
+    standard: StrictBool = False
+
+    @model_validator(mode="after")
+    def _check_standard(self) -> Self:
+        if self.standard:
+            if self.type is not ProblemSourceType.CHECK:
+                raise ValueError("standard is only supported for checkers")
+            if self.file not in {p.name for p in STANDARD_CHECKERS_DIR.glob("*.cpp")}:
+                raise ValueError(f"unknown standard checker: {self.file!r}")
+        return self
 
 
 class ProblemSolution(FrozenModel):
