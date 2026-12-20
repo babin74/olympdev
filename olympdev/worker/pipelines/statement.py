@@ -19,6 +19,8 @@ from typing import Sequence
 from olympdev.isolate import COMPILE_RESERVED_PATHS, sandbox_relpath
 from olympdev.schema import StorageModel
 from olympdev.storage import AbstractStorage
+from olympdev.worker.jobs.compile import CompileJobResult
+from olympdev.worker.jobs.tool_run import ToolRunJobResult
 from olympdev.worker.jobs.sandbox import resolve_sandbox_files
 from olympdev.worker.jobs.simple_run import SimpleRunJobResult
 from olympdev.worker.jobs.statement_compile import StatementCompileJob, StatementCompileResult
@@ -29,10 +31,18 @@ from olympdev.worker.pipeline import (
     ScheduledJob,
     ScheduledPipeline,
 )
-from olympdev.worker.pipelines.problem_testing import ProblemTestingPipeline
+from olympdev.worker.pipelines.problem_testing import ProblemTestingArguments, ProblemTestingPipeline
 from olympdev.worker.verdict import Verdict
 
 _COMPILE_STEP = "compile"
+
+
+def _diagnostic(storage: AbstractStorage, digest: str | None) -> str:
+    if digest is None:
+        return ""
+    data = storage.download_bytes(digest) or b""
+    message = data[:4096].decode(errors="replace").strip()
+    return f"\n{message}" if message else ""
 
 
 class StatementBuildInput(StorageModel):
@@ -178,10 +188,35 @@ class StatementPipeline(AbstractPipeline):
             if result is None:
                 self.fail(f"missing computed answers for {pipeline.pipeline_id}")
                 return None, None
+            batch = ProblemTestingArguments.require_from_storage(storage, scheduled.input_digest)
+            problem = batch.problem_name or pipeline.pipeline_id
+            # A failed compile completes the child with a verdict and no tests.
+            if not result.tests and result.verdict is not Verdict.OK:
+                message = f"{problem}: cannot compute sample answers ({result.verdict.value})"
+                for role, digest in result.compile_digests.items():
+                    compiled = CompileJobResult.from_storage(storage, digest)
+                    if compiled is not None and compiled.program_digest is None:
+                        message += f": {role.value} compilation failed"
+                        message += _diagnostic(storage, compiled.stderr_digest)
+                        break
+                self.fail(message)
+                return None, None
+            if [t.name for t in result.tests] != [t.name for t in batch.tests]:
+                self.fail(f"{problem}: incomplete sample results, cannot build statement")
+                return None, None
             for test in result.tests:
+                sample = f"{problem}: {test.name}"
                 if test.verdict is not Verdict.OK:
+                    role = test.failed_role or "program"
+                    stderr = test.failure_stderr_digest
+                    if test.check_digest is not None:
+                        role = "checker"
+                        check = ToolRunJobResult.from_storage(storage, test.check_digest)
+                        if check is not None:
+                            stderr = check.stderr_digest
                     self.fail(
-                        f"could not compute sample answer {test.name}: {test.verdict.value}"
+                        f"{sample}: cannot compute answer, {role} failed "
+                        f"({test.verdict.value})" + _diagnostic(storage, stderr)
                     )
                     return None, None
                 run_result = (
@@ -190,7 +225,11 @@ class StatementPipeline(AbstractPipeline):
                     else None
                 )
                 if run_result is None:
-                    self.fail(f"missing run result for sample {test.name}")
+                    self.fail(f"{sample}: missing solution run result")
+                    return None, None
+                output = storage.download_bytes(run_result.stdout_digest)
+                if not output or not output.strip():
+                    self.fail(f"{sample}: main solution produced no answer")
                     return None, None
                 digests.append(run_result.stdout_digest)
                 paths.append(f"{test.name}.out")

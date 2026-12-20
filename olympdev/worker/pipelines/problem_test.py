@@ -189,6 +189,8 @@ class ProblemTestResult(StorageModel):
     verdict: Verdict
     run_digest: str | None
     check_digest: str | None = None
+    failed_role: ProgramRole | None = None
+    failure_stderr_digest: str | None = None
     #: The bytes this test fed the solution, whether they came from a file or
     #: from the generator. Reporting it is what lets an author read a test
     #: back with ``olympdev show`` instead of regenerating it by hand.
@@ -298,7 +300,10 @@ class ProblemTestPipeline(AbstractPipeline):
 
         verdict = solution_verdict(run_result.meta)
         if verdict is not None:
-            return self._finish(storage, args, verdict, run_digest, None)
+            return self._finish(
+                storage, args, verdict, run_digest, None,
+                failed_role=ProgramRole.SOLUTION, failure_stderr_digest=run_result.stderr_digest,
+            )
 
         answer_digest = self._answer_digest(storage, args, run_digest)
         if answer_digest is None:
@@ -450,7 +455,10 @@ class ProblemTestPipeline(AbstractPipeline):
         if gen_result is None:
             return NextJobStatus.FINISHED
         if not _tool_ok(gen_result.meta):
-            return self._finish(storage, args, Verdict.CF, None, None)
+            return self._finish(
+                storage, args, Verdict.CF, None, None,
+                failed_role=ProgramRole.GENERATOR, failure_stderr_digest=gen_result.stderr_digest,
+            )
         # Derived from the step table, so a restored pipeline finds it again.
         return gen_result.stdout_digest
 
@@ -475,7 +483,10 @@ class ProblemTestPipeline(AbstractPipeline):
         if valid_result is None:
             return NextJobStatus.FINISHED
         if not _tool_ok(valid_result.meta):
-            return self._finish(storage, args, Verdict.CF, None, None)
+            return self._finish(
+                storage, args, Verdict.CF, None, None,
+                failed_role=ProgramRole.VALIDATOR, failure_stderr_digest=valid_result.stderr_digest,
+            )
         return None
 
     def _answer_digest(
@@ -497,7 +508,10 @@ class ProblemTestPipeline(AbstractPipeline):
         if model_result is None:
             return None
         if solution_verdict(model_result.meta) is not None:
-            self._finish(storage, args, Verdict.FL, run_digest, None)
+            self._finish(
+                storage, args, Verdict.FL, run_digest, None,
+                failed_role=ProgramRole.MODEL, failure_stderr_digest=model_result.stderr_digest,
+            )
             return None
         return model_result.stdout_digest
 
@@ -539,6 +553,9 @@ class ProblemTestPipeline(AbstractPipeline):
         verdict: Verdict,
         run_digest: str | None,
         check_digest: str | None,
+        *,
+        failed_role: ProgramRole | None = None,
+        failure_stderr_digest: str | None = None,
     ) -> NextJobStatus:
         self.complete(
             ProblemTestResult(
@@ -546,6 +563,8 @@ class ProblemTestPipeline(AbstractPipeline):
                 verdict=verdict,
                 run_digest=run_digest,
                 check_digest=check_digest,
+                failed_role=failed_role,
+                failure_stderr_digest=failure_stderr_digest,
                 input_digest=self._resolved_input_digest(storage, args),
             ).upload(storage)
         )

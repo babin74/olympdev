@@ -16,7 +16,7 @@ from typing import Any
 
 from olympdev.frontend import text as text_view
 from olympdev.frontend.notebook import Workbench
-from olympdev.frontend.view import PipelineRunView, VerificationReportView
+from olympdev.frontend.view import PipelineRunView, StatementResultView, VerificationReportView
 from olympdev.settings import Settings, get_settings, load_settings, set_settings
 from olympdev.storage import open_storage
 
@@ -71,6 +71,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def _print_statement(view: StatementResultView) -> None:
+    stream = sys.stdout if view.pdf_digest is not None else sys.stderr
+    print(text_view.render_statement_result(view), file=stream)
+
+
 def cmd_statement(args: argparse.Namespace) -> int:
     workbench = _workbench(args)
     if args.contest:
@@ -79,7 +84,7 @@ def cmd_statement(args: argparse.Namespace) -> int:
                   "cannot narrow it", file=sys.stderr)
             return 2
         view = workbench.statement(args.lang)
-        print(text_view.render_statement_result(view))
+        _print_statement(view)
         if view.pdf_digest is None:
             return 1
         if args.out is not None:
@@ -93,7 +98,7 @@ def cmd_statement(args: argparse.Namespace) -> int:
     failed = False
     for name in names:
         view = workbench.problem(name).statement(args.lang)
-        print(text_view.render_statement_result(view))
+        _print_statement(view)
         if view.pdf_digest is None:
             failed = True
             continue

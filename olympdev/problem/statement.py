@@ -124,6 +124,8 @@ def sample_sources(samples: SampleFiles) -> list[tuple[Path, str]]:
     for sample in samples:
         sources.append((sample.input_path, f"{sample.stem}.in"))
         if sample.output_path is not None:
+            if not sample.output_path.read_bytes().strip():
+                raise ValueError(f"empty sample answer: {sample.output_path}")
             sources.append((sample.output_path, f"{sample.stem}.out"))
     return sources
 
