@@ -163,7 +163,9 @@ _DEPENDS_ON_SENTENCE = {
 }
 
 
-def render_subtask_table(groups: list[ProblemGroup], *, lang: str) -> str:
+def render_subtask_table(
+    groups: list[ProblemGroup], *, lang: str, score_dependencies: bool = False
+) -> str:
     """The problem's group/points table, as body text following \\Constraints.
 
     Empty for a problem with no groups - a problem without ``mode``/``groups``
@@ -174,13 +176,23 @@ def render_subtask_table(groups: list[ProblemGroup], *, lang: str) -> str:
     if not groups:
         return ""
     sentence = _DEPENDS_ON_SENTENCE.get(lang, _DEPENDS_ON_SENTENCE["en"])
+    if score_dependencies:
+        sentence = (
+            "Необходимые группы: {ids}." if lang == "ru" else "Required groups: {ids}."
+        )
     blocks: list[str] = []
     for group in sorted(groups, key=lambda item: item.id):
+        if score_dependencies and group.id == 0 and group.points == 0:
+            continue
         lines = [f"\\SubtaskWithCost{{{group.id}}}{{{group.points}}}"]
         if group.name:
             lines.append(group.name)
         if group.depends_on:
-            ids = ", ".join(str(dep) for dep in sorted(group.depends_on))
+            ids = ", ".join(
+                ("У" if lang == "ru" else "samples")
+                if score_dependencies and dep == 0 else str(dep)
+                for dep in sorted(group.depends_on)
+            )
             lines.append(sentence.format(ids=ids))
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
@@ -194,6 +206,7 @@ def render_problem_fragment(
     body: str,
     samples: SampleFiles,
     groups: list[ProblemGroup] = [],
+    score_dependencies: bool = False,
     template_text: str | None = None,
 ) -> str:
     """One problem's ``\\begin{problem}...\\end{problem}`` fragment."""
@@ -209,7 +222,9 @@ def render_problem_fragment(
             "memory_limit": f"{memory_limit_mb} MB",
             "body": body,
             "samples": [{"stem": sample.stem} for sample in samples],
-            "subtasks_tex": render_subtask_table(groups, lang=spec.lang),
+            "subtasks_tex": render_subtask_table(
+                groups, lang=spec.lang, score_dependencies=score_dependencies
+            ),
         },
     )
 

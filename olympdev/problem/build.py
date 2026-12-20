@@ -223,7 +223,8 @@ def _statement_fragment_sources(
         memory_limit_mb=package.configuration.memory_limit_mb,
         body=body,
         samples=samples,
-        groups=package.configuration.groups if package.configuration.mode is not None else [],
+        groups=package.configuration.groups,
+        score_dependencies=package.configuration.score_dependencies,
         template_text=template_text,
     )
     sources: list[tuple[Path | bytes, str]] = list(sample_sources(samples))
@@ -262,12 +263,15 @@ def _build_answer_batch(
         programs_roles[ProgramRole.VALIDATOR] = role_files[ProgramRole.VALIDATOR]
     needs_testlib = bool(TESTLIB_ROLES & set(programs_roles))
     synthetic_tests = [
-        ProblemTest(input_file=test.input_file, name=stem) for stem, test in pending
+        test.model_copy(update={"name": stem}) for stem, test in pending
     ]
     synthetic_configuration = ProblemConfiguration(
         time_limit_ms=package.configuration.time_limit_ms,
         memory_limit_mb=package.configuration.memory_limit_mb,
         samples=synthetic_tests,
+        mode=package.configuration.mode,
+        groups=package.configuration.groups,
+        score_dependencies=package.configuration.score_dependencies,
     )
     with ExitStack() as stack:
         testlib_path = (

@@ -49,9 +49,17 @@ def _tests_by_group(configuration: ProblemConfiguration) -> dict[int, list[str]]
     tests_by_group: dict[int, list[str]] = {
         group.id: [] for group in configuration.groups
     }
-    for test in configuration.tests:
-        assert test.group_id is not None  # enforced by ProblemConfiguration
-        tests_by_group[test.group_id].append(test.display_name())
+    for test in (*configuration.samples, *configuration.tests):
+        if test.group_id is not None:
+            tests_by_group[test.group_id].append(test.display_name())
+    if configuration.score_dependencies:
+        groups = {group.id: group for group in configuration.groups}
+        for group_id in configuration.dependency_order():
+            # A diamond in the dependency graph must not count a test twice.
+            names = dict.fromkeys(tests_by_group[group_id])
+            for dep in groups[group_id].depends_on:
+                names.update(dict.fromkeys(tests_by_group[dep]))
+            tests_by_group[group_id] = list(names)
     return tests_by_group
 
 
@@ -61,10 +69,7 @@ def score_solution(
     """Score one solution's run against ``configuration.groups``.
 
     ``verdicts`` maps each test's display name to the verdict it got. A
-    group's points are earned only if every one of its tests came back OK
-    (TODO.md: Subtasks - "начислять баллы только за полностью решённую
-    подзадачу"); ``depends_on`` does not cascade a zero, by design (see
-    :class:`ProblemGroup`).
+    group earns points only if all its tests and any inherited tests pass.
     """
     if configuration.mode is not ProblemScoringMode.GROUP_POINTS:
         raise ValueError(

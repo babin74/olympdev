@@ -1,3 +1,4 @@
+from graphlib import TopologicalSorter
 from pathlib import Path
 from typing import Any, Self
 from enum import Enum
@@ -285,10 +286,8 @@ class ProblemScoringMode(str, Enum):
 class ProblemGroup(FrozenModel):
     """One scored group (subtask) of tests, see TODO.md: Subtasks.
 
-    ``depends_on`` is about test data, not scoring: it documents that this
-    group's tests also satisfy the constraints of the groups it depends on
-    (rules.md §3 in roi-rounds). It does not zero this group's points when a
-    dependency fails - points are always recorded on the group itself.
+    With score_dependencies enabled, each dependency contributes its tests
+    recursively. Otherwise dependencies are descriptive only.
     """
 
     id: int
@@ -337,6 +336,11 @@ class ProblemConfiguration(FrozenModel):
     #: no groups, no score. See TODO.md: Subtasks.
     mode: ProblemScoringMode | None = None
     groups: list[ProblemGroup] = []
+    score_dependencies: StrictBool = False
+
+    def dependency_order(self) -> tuple[int, ...]:
+        graph = {group.id: group.depends_on for group in self.groups}
+        return tuple(TopologicalSorter(graph).static_order())
 
     @model_validator(mode="after")
     def _check_limits(self) -> Self:
@@ -376,6 +380,8 @@ class ProblemConfiguration(FrozenModel):
 
     def _check_groups(self) -> None:
         """`groups`/`mode` are opt-in together; see ProblemScoringMode."""
+        if self.score_dependencies and self.mode is not ProblemScoringMode.GROUP_POINTS:
+            raise ValueError("score_dependencies requires group-points mode")
         if not self.groups:
             if self.mode is not None:
                 raise ValueError(
@@ -400,11 +406,18 @@ class ProblemConfiguration(FrozenModel):
                         f"group {group.id} depends on unknown group {dep}"
                     )
         if self.mode is ProblemScoringMode.GROUP_POINTS:
+            if self.score_dependencies:
+                self.dependency_order()  # Reject cycles before running any tests.
             total_points = sum(group.points for group in self.groups)
             if total_points != 100:
                 raise ValueError(
                     f"group points must sum to 100, got {total_points}"
                 )
+            for sample in self.samples:
+                if sample.group_id is not None and sample.group_id not in by_id:
+                    raise ValueError(
+                        f"{sample.display_name()}: unknown group_id {sample.group_id}"
+                    )
             for test in self.tests:
                 if test.group_id is None:
                     raise ValueError(
