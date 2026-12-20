@@ -19,6 +19,7 @@ from olympdev.worker.roles import ROLE_SPECS, ProgramRole, RoleSpec, job_class_n
 _COMPILER_NAME = re.compile(
     r"^(?:g\+\+|gcc|clang\+\+|clang|c\+\+|cc|python3|python)(?:-\d+(?:\.\d+)*)?$"
 )
+_ALTERNATIVES_DIR = Path("/etc/alternatives")
 _COMPILER_DIRS = (
     Path("/usr/bin"),
     Path("/bin"),
@@ -91,6 +92,20 @@ def validate_compile_command(
         raise ValueError(f"compiler path is not in an allowed directory: {compiler}")
     if not compiler_path.is_file():
         raise ValueError(f"compiler does not exist: {compiler}")
+
+    # isolate mounts /usr but not /etc/alternatives. Keep the versioned
+    # driver name (especially clang++), since argv[0] selects the language.
+    driver = compiler_path
+    while driver.is_symlink():
+        link = driver.readlink()
+        if link.parent != _ALTERNATIVES_DIR or not link.is_symlink():
+            break
+        driver = link.readlink()
+        if not driver.is_absolute() or not _COMPILER_NAME.fullmatch(driver.name):
+            raise ValueError(f"unsupported compiler alternative: {driver}")
+        if driver.parent not in _COMPILER_DIRS or not _compiler_dir_allowed(driver):
+            raise ValueError(f"compiler alternative outside allowed directories: {driver}")
+    compiler = str(driver)
 
     toolchain = get_settings().toolchain(_compiler_language(compiler_path))
     allowed_flags = (

@@ -78,7 +78,8 @@ def test_compile_job_make_input_digest(storage: FileStorage, test_assets_path: P
     assert arguments["job_type"] == "compile"
     assert len(arguments["files_digests"]) == 1
     assert arguments["files_paths"] == ["hello.cpp"]
-    assert arguments["command"] == [gxx, "-O2", "-o", "hello", 0]
+    assert Path(arguments["command"][0]).samefile(gxx)
+    assert arguments["command"][1:] == ["-O2", "-o", "hello", 0]
 
 
 def test_compile_job_parse_arguments(storage: FileStorage, test_assets_path: Path):
@@ -98,7 +99,8 @@ def test_compile_job_parse_arguments(storage: FileStorage, test_assets_path: Pat
     assert len(arguments.file_digests) == 1
     assert storage.exists(arguments.file_digests[0])
     assert arguments.file_paths == [Path("hello.cpp")]
-    assert arguments.command == [gxx, "-O2", "-o", "hello", 0]
+    assert Path(arguments.command[0]).samefile(gxx)
+    assert arguments.command[1:] == ["-O2", "-o", "hello", 0]
 
 
 @pytest.mark.slow
@@ -287,3 +289,25 @@ def test_denylist_still_applies_when_no_allowlist_is_configured():
     validate_compile_command([gxx, "-O2", "-o", "out", 0], 1)
     with pytest.raises(ValueError, match="not allowed"):
         validate_compile_command([gxx, "-fplugin=evil.so", "-o", "out", 0], 1)
+
+
+@pytest.mark.parametrize("driver", ["g++", "gcc"])
+def test_compile_skips_alternatives_link(tmp_path, monkeypatch, driver):
+    from olympdev.worker.jobs import compile as compiler
+
+    binaries = tmp_path / "bin"
+    alternatives = tmp_path / "alternatives"
+    binaries.mkdir()
+    alternatives.mkdir()
+    versioned = binaries / f"{driver}-15"
+    versioned.touch()
+    (alternatives / driver).symlink_to(versioned)
+    (binaries / driver).symlink_to(alternatives / driver)
+    alias = "c++" if driver == "g++" else "cc"
+    (alternatives / alias).symlink_to(binaries / driver)
+    (binaries / alias).symlink_to(alternatives / alias)
+    monkeypatch.setattr(compiler, "_ALTERNATIVES_DIR", alternatives)
+    monkeypatch.setattr(compiler, "_COMPILER_DIRS", (binaries,))
+    command = compiler.validate_compile_command([str(binaries / alias), "-o", "out", 0], 1)
+    assert command == [str(versioned), "-o", "out", 0]
+    assert compiler.validate_compile_command(command, 1) == command
