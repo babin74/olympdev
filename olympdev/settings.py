@@ -345,7 +345,7 @@ class Settings(_Frozen):
 
 
 def config_search_paths() -> list[Path]:
-    """Config locations in priority order. The first existing one wins."""
+    """Config locations in priority order. An explicit override is mandatory."""
     paths: list[Path] = []
     override = os.getenv(CONFIG_ENV_VAR)
     if override:
@@ -358,15 +358,16 @@ def config_search_paths() -> list[Path]:
 
 def find_config_file() -> Path | None:
     override = os.getenv(CONFIG_ENV_VAR)
-    for path in config_search_paths():
+    if override:
+        path = Path(override)
         if path.is_file():
             return path
-    if override:
-        # An explicit override that does not exist is a configuration error,
-        # not a reason to silently fall back to defaults.
         raise FileNotFoundError(
             f"{CONFIG_ENV_VAR} points at a missing file: {override}"
         )
+    for path in config_search_paths():
+        if path.is_file():
+            return path
     return None
 
 

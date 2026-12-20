@@ -70,6 +70,7 @@ def test_cwd_config_is_found_when_no_env_override(tmp_path, monkeypatch):
 
 def test_missing_env_override_is_an_error_not_a_silent_default(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    _write(tmp_path / "olympdev.toml", "")
     monkeypatch.setenv(CONFIG_ENV_VAR, str(tmp_path / "absent.toml"))
     with pytest.raises(FileNotFoundError, match="absent.toml"):
         find_config_file()
